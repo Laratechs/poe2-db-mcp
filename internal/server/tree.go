@@ -104,15 +104,15 @@ func (s *Service) TreeNode(ctx context.Context, name, class string) (*TreeResult
 	if err != nil {
 		return nil, err
 	}
-	ids, note, err := l.Find(name)
-	if err != nil {
-		return nil, err
-	}
 	c, a, err := l.FindClass(class)
 	if err != nil {
 		return nil, err
 	}
 	b := &tree.Build{Class: c, Ascendancy: a}
+	ids, note, err := l.Find(name, b)
+	if err != nil {
+		return nil, err
+	}
 	var reports []tree.NodeReport
 	for _, id := range ids {
 		r := l.Describe(id, b)
@@ -168,7 +168,7 @@ func (s *Service) buildFrom(l *tree.Loaded, class string, allocated []string) (b
 		return nil, "", "", err
 	}
 	b = &tree.Build{Class: c, Ascendancy: a, Allocated: map[int]bool{}}
-	var names []tree.Target
+	var names []string
 	var notes []string
 	for _, entry := range allocated {
 		entry = strings.TrimSpace(entry)
@@ -205,21 +205,27 @@ func (s *Service) buildFrom(l *tree.Loaded, class string, allocated []string) (b
 				b.Allocated[id] = true
 				continue
 			}
-			ids, n, err := l.Find(entry)
-			if err != nil {
-				return nil, "", "", err
-			}
-			if n != "" {
-				notes = append(notes, n)
-			}
-			names = append(names, tree.Target{Query: entry, IDs: ids})
+			names = append(names, entry)
 		}
 	}
 	if len(names) > 0 {
 		if b.Class == nil {
 			return nil, "", "", errors.New("allocated names need a class (or a share link) to know where the build starts")
 		}
-		plan, err := l.PlanPath(b, names, 0, 0)
+		// Resolved after the loop: a share link later in the list can set
+		// the class, and names resolve as that class reads them.
+		var targets []tree.Target
+		for _, entry := range names {
+			ids, n, err := l.Find(entry, b)
+			if err != nil {
+				return nil, "", "", err
+			}
+			if n != "" {
+				notes = append(notes, n)
+			}
+			targets = append(targets, tree.Target{Query: entry, IDs: ids})
+		}
+		plan, err := l.PlanPath(b, targets, 0, 0)
 		if err != nil {
 			return nil, "", "", err
 		}
@@ -266,7 +272,7 @@ func (s *Service) TreePath(ctx context.Context, in TreePathInput) (*TreeResult, 
 	var targets []tree.Target
 	var notes []string
 	for _, t := range in.Targets {
-		ids, n, err := l.Find(t)
+		ids, n, err := l.Find(t, b)
 		if err != nil {
 			return nil, err
 		}

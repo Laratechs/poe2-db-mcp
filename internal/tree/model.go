@@ -7,6 +7,7 @@ package tree
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -140,6 +141,12 @@ type Class struct {
 	Overrides    map[int]Override `json:"-"`
 }
 
+// classAlias is a name one class or ascendancy reads a node under.
+type classAlias struct {
+	Node int
+	Who  string // class or ascendancy name
+}
+
 // Start is a class start node, shared by a pair of classes.
 type Start struct {
 	Node    int      `json:"node"`
@@ -156,9 +163,10 @@ type Graph struct {
 	Ascendancies map[string]*Ascendancy // by ID
 
 	list      []*Node
-	byName    map[string][]int // normalized name → node IDs, ascending
-	names     *index.Index     // unique node names, for fuzzy lookup
-	fromStart map[int][]int32  // class start node → distance to every list position
+	byName    map[string][]int        // normalized base name → node IDs, ascending
+	byAlias   map[string][]classAlias // normalized override name → the nodes it renames
+	names     *index.Index            // unique base and override names, for fuzzy lookup
+	fromStart map[int][]int32         // class start node → distance to every list position
 }
 
 // Raw JSON shapes, kept to the fields the graph needs. Strip marshals
@@ -394,6 +402,27 @@ func Parse(data []byte, version string) (*Graph, error) {
 			entries = append(entries, index.Entry{Name: n.Name, Slug: key, Category: n.Kind.String()})
 		}
 		g.byName[key] = append(g.byName[key], n.ID)
+	}
+	// Override names resolve too: tools print them, so a model passes them
+	// back. A name that is also a base name keeps its base-name entry.
+	g.byAlias = map[string][]classAlias{}
+	alias := func(who string, m map[int]Override) {
+		for _, id := range slices.Sorted(maps.Keys(m)) {
+			n, key := g.Nodes[id], index.Normalize(m[id].Name)
+			if n == nil || key == "" || key == index.Normalize(n.Name) {
+				continue
+			}
+			if len(g.byName[key]) == 0 && len(g.byAlias[key]) == 0 {
+				entries = append(entries, index.Entry{Name: m[id].Name, Slug: key, Category: n.Kind.String()})
+			}
+			g.byAlias[key] = append(g.byAlias[key], classAlias{Node: id, Who: who})
+		}
+	}
+	for _, c := range g.Classes {
+		alias(c.Name, c.Overrides)
+		for _, a := range c.Ascendancies {
+			alias(a.Name, a.Overrides)
+		}
 	}
 	g.names = index.New(entries)
 

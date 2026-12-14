@@ -125,6 +125,9 @@ func TreeNode(rs []tree.NodeReport, class string, m TreeMeta) string {
 		if v.Overridden {
 			fmt.Fprintf(&b, "(as the %s reads it)\n", class)
 		}
+		if v.BaseName != "" {
+			fmt.Fprintf(&b, "Base name: %s (what other classes and poe2db call it)\n", v.BaseName)
+		}
 		if len(v.Stats) > 0 {
 			b.WriteString("\n")
 			for _, s := range v.Stats {

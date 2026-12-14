@@ -46,7 +46,7 @@ func class(t *testing.T, g *tree.Graph, name string) *tree.Build {
 
 func node(t *testing.T, g *tree.Graph, name string) int {
 	t.Helper()
-	ids, note, err := g.Find(name)
+	ids, note, err := g.Find(name, nil)
 	if err != nil || note != "" || len(ids) != 1 {
 		t.Fatalf("Find(%q) = %v, %q, %v; want one exact node", name, ids, note, err)
 	}
@@ -57,7 +57,7 @@ func targets(t *testing.T, g *tree.Graph, names ...string) []tree.Target {
 	t.Helper()
 	var out []tree.Target
 	for _, n := range names {
-		ids, _, err := g.Find(n)
+		ids, _, err := g.Find(n, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +290,7 @@ func TestDuelistClosestKeystones(t *testing.T) {
 func TestOverridesAndText(t *testing.T) {
 	g := graph(t)
 	witch := class(t, g, "Witch")
-	ids, _, _ := g.Find("Spell Damage")
+	ids, _, _ := g.Find("Spell Damage", nil)
 	overridden := 0
 	for _, id := range ids {
 		v := g.View(g.Nodes[id], witch)
@@ -325,11 +325,11 @@ func TestOverridesAndText(t *testing.T) {
 	}
 
 	for _, dup := range []string{"Devastation", "Strike True"} {
-		if ids, _, _ := g.Find(dup); len(ids) != 2 {
+		if ids, _, _ := g.Find(dup, nil); len(ids) != 2 {
 			t.Errorf("%s: %d nodes, want 2", dup, len(ids))
 		}
 	}
-	if _, note, err := g.Find("chaos inoculaton"); err != nil || !strings.Contains(note, "Chaos Inoculation") {
+	if _, note, err := g.Find("chaos inoculaton", nil); err != nil || !strings.Contains(note, "Chaos Inoculation") {
 		t.Errorf("fuzzy find: note=%q err=%v", note, err)
 	}
 	if got := tree.RecipeNames([]string{"PotentLiquidContempt"}); got[0] != "Potent Liquid Contempt" {
@@ -475,5 +475,99 @@ func TestDiscoverAndLoad(t *testing.T) {
 	again, err := tree.Load(ctx, c, src, 0, l)
 	if err != nil || again.Graph != l.Graph {
 		t.Errorf("unchanged data was parsed again (err=%v)", err)
+	}
+}
+
+// Every name a tool prints for a class resolves back to the same node for
+// that class, and class-aware output never mixes in the base name.
+func TestOverrideNamesRoundTrip(t *testing.T) {
+	g := graph(t)
+	witch := class(t, g, "Witch")
+
+	// The reported flow: tree_nearby prints Raw Destruction, tree_path takes it.
+	hits, _ := g.Nearby(witch, witch.Sources(), 6, tree.Matcher(nil, "minion"))
+	var rd *tree.Hit
+	for i := range hits {
+		if hits[i].Node.Name == "Raw Destruction" {
+			rd = &hits[i]
+		}
+	}
+	if rd == nil || rd.Node.ID != 51184 || !rd.Node.Overridden || rd.Node.BaseName != "Raw Power" {
+		t.Fatalf("Witch nearby minion: Raw Destruction hit = %+v", rd)
+	}
+	for _, name := range []string{"Raw Destruction", "Power of the Dead", "raw destruction"} {
+		ids, note, err := g.Find(name, witch)
+		if err != nil || note != "" || len(ids) != 1 {
+			t.Errorf("Find(%q, Witch) = %v, %q, %v; want one node, no note", name, ids, note, err)
+		}
+	}
+	r, err := g.PlanPath(witch, targets(t, g, "Raw Destruction"), 0, 0)
+	if err != nil || len(r.Steps) != 1 || r.Steps[0].Node.ID != 51184 || r.Steps[0].Cost != rd.Dist {
+		t.Fatalf("Witch → Raw Destruction: err=%v report=%+v", err, r)
+	}
+
+	// Each Witch and Abyssal Lich override name, through Find and PlanPath.
+	for _, who := range []string{"Witch", "Abyssal Lich"} {
+		b := class(t, g, who)
+		over := b.Class.Overrides
+		if b.Ascendancy != nil {
+			over = b.Ascendancy.Overrides
+		}
+		renamed := map[string]bool{} // base names this build reads differently
+		var names []string
+		for id, o := range over {
+			if o.Name == g.Nodes[id].Name {
+				continue
+			}
+			renamed[g.Nodes[id].Name] = true
+			names = append(names, o.Name)
+			ids, _, err := g.Find(o.Name, b)
+			if err != nil || !slices.Contains(ids, id) {
+				t.Errorf("%s: Find(%q) = %v, %v; want node %d", who, o.Name, ids, err, id)
+			}
+		}
+		if len(names) == 0 {
+			t.Fatalf("%s has no renaming overrides", who)
+		}
+		r, err := g.PlanPath(b, targets(t, g, slices.Sorted(slices.Values(names))...), 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range r.Steps {
+			label := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(st.After, "after "), "off the path to "), "from ")
+			printed := append([]string{st.Node.Name, label}, slices.Concat(st.Passes.Notables, st.Passes.Keystones)...)
+			for _, s := range st.Passes.Small {
+				printed = append(printed, strings.Split(s, " ×")[0])
+			}
+			for _, p := range printed {
+				if renamed[p] && !slices.Contains(names, p) {
+					t.Errorf("%s path to %s prints base name %q (step: %+v)", who, st.Target, p, st)
+				}
+			}
+		}
+	}
+}
+
+func TestOverrideNamesAcrossClasses(t *testing.T) {
+	g := graph(t)
+	// No class: the override name resolves, and the note says whose it is.
+	ids, note, err := g.Find("Raw Destruction", nil)
+	if err != nil || !slices.Equal(ids, []int{51184}) || !strings.Contains(note, "Witch") || !strings.Contains(note, "Raw Power") {
+		t.Errorf("Find(Raw Destruction, no class) = %v, %q, %v", ids, note, err)
+	}
+	// Another class: the same, with that class's reading.
+	ids, note, err = g.Find("Raw Destruction", class(t, g, "Ranger"))
+	if err != nil || !slices.Equal(ids, []int{51184}) || !strings.Contains(note, "Pass class Witch") {
+		t.Errorf("Find(Raw Destruction, Ranger) = %v, %q, %v", ids, note, err)
+	}
+	// The base name still resolves for the Witch, with a note naming her reading.
+	ids, note, err = g.Find("Raw Power", class(t, g, "Witch"))
+	if err != nil || !slices.Equal(ids, []int{51184}) || !strings.Contains(note, "Raw Destruction") {
+		t.Errorf("Find(Raw Power, Witch) = %v, %q, %v", ids, note, err)
+	}
+	// A typo of an override name goes through the fuzzy index to the right node.
+	ids, note, err = g.Find("Raw Destructon", class(t, g, "Witch"))
+	if err != nil || !slices.Equal(ids, []int{51184}) || !strings.Contains(note, "using Raw Destruction") {
+		t.Errorf("Find(Raw Destructon, Witch) = %v, %q, %v", ids, note, err)
 	}
 }

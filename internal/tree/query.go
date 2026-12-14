@@ -150,6 +150,7 @@ type NodeView struct {
 	Tags       []string `json:"tags,omitempty"`
 	Ascendancy string   `json:"ascendancy,omitempty"` // ascendancy name
 	Overridden bool     `json:"class_override,omitempty"`
+	BaseName   string   `json:"base_name,omitempty"` // the name other classes and poe2db's page use, when the override renames the node
 }
 
 // View returns n with the build's class and ascendancy overrides applied.
@@ -173,8 +174,14 @@ func (g *Graph) View(n *Node, b *Build) NodeView {
 	if b != nil && b.Ascendancy != nil {
 		apply(b.Ascendancy.Overrides)
 	}
+	if v.Name != n.Name {
+		v.BaseName = n.Name
+	}
 	return v
 }
+
+// name is n's name as b reads it.
+func (g *Graph) name(n *Node, b *Build) string { return g.View(n, b).Name }
 
 // variantClasses lists the classes (and ascendancies) whose overrides
 // change n.
@@ -198,9 +205,12 @@ func (g *Graph) variantClasses(n *Node) []string {
 func (g *Graph) ByName(name string) []int { return g.byName[index.Normalize(name)] }
 
 // Find resolves a node name or ID to node IDs. Names repeat ("Spell
-// Damage"), so several IDs can come back. A name that is not exact is
-// resolved by fuzzy search, and note says so.
-func (g *Graph) Find(q string) (ids []int, note string, err error) {
+// Damage"), so several IDs can come back. Base names always resolve, and
+// so do the names b's class and ascendancy read nodes under ("Raw
+// Destruction" for a Witch). A base name b reads differently, or another
+// class's name for a node, resolves with a note naming both. A name that is
+// not exact is resolved by fuzzy search, and note says so. b may be nil.
+func (g *Graph) Find(q string, b *Build) (ids []int, note string, err error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return nil, "", fmt.Errorf("node name is empty")
@@ -211,8 +221,8 @@ func (g *Graph) Find(q string) (ids []int, note string, err error) {
 		}
 		return []int{id}, "", nil
 	}
-	if ids := g.byName[index.Normalize(q)]; len(ids) > 0 {
-		return ids, "", nil
+	if ids, note := g.exact(index.Normalize(q), q, b); len(ids) > 0 {
+		return ids, note, nil
 	}
 	m := g.names.Search(q, "", 4)
 	if len(m) == 0 {
@@ -226,7 +236,79 @@ func (g *Graph) Find(q string) (ids []int, note string, err error) {
 		}
 		note += " Other matches: " + strings.Join(others, ", ") + "."
 	}
-	return g.byName[m[0].Slug], note, nil
+	ids, more := g.exact(m[0].Slug, m[0].Name, b)
+	return ids, joinNote(note, more), nil
+}
+
+// exact resolves a normalized name with no fuzzy matching: base names
+// always, override names as b reads them, and other classes' override
+// names only when nothing else matches.
+func (g *Graph) exact(key, name string, b *Build) (ids []int, note string) {
+	if key == "" {
+		return nil, ""
+	}
+	reads := func(id int) bool { return index.Normalize(g.name(g.Nodes[id], b)) == key }
+	ids = slices.Clone(g.byName[key])
+	own := slices.ContainsFunc(ids, reads)
+	for _, a := range g.byAlias[key] {
+		if reads(a.Node) {
+			ids, own = append(ids, a.Node), true
+		}
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	who := "the build"
+	if b != nil && b.Ascendancy != nil {
+		who = "the " + b.Ascendancy.Name
+	} else if b != nil && b.Class != nil {
+		who = "the " + b.Class.Name
+	}
+	if len(ids) > 0 {
+		if own {
+			return ids, ""
+		}
+		// A base name the build's class reads under another name.
+		var as []string
+		for _, id := range ids {
+			if r := g.name(g.Nodes[id], b); !slices.Contains(as, r) {
+				as = append(as, r)
+			}
+		}
+		which := fmt.Sprintf("node %d", ids[0])
+		if len(ids) > 1 {
+			which = fmt.Sprintf("these %d nodes", len(ids))
+		}
+		return ids, fmt.Sprintf("%s is the base name; %s reads %s as %s.", name, who, which, strings.Join(as, " or "))
+	}
+	// Another class's (or ascendancy's) name for a node.
+	byNode := map[int][]string{}
+	for _, a := range g.byAlias[key] {
+		if len(byNode[a.Node]) == 0 {
+			ids = append(ids, a.Node)
+		}
+		byNode[a.Node] = append(byNode[a.Node], a.Who)
+	}
+	if len(ids) == 0 {
+		return nil, ""
+	}
+	slices.Sort(ids)
+	var parts []string
+	for _, id := range ids {
+		n := g.Nodes[id]
+		p := fmt.Sprintf("%s is what the %s calls %s (node %d)", name, strings.Join(byNode[id], " and "), n.Name, id)
+		if r := g.name(n, b); r != n.Name {
+			p += fmt.Sprintf(", which %s reads as %s", who, r)
+		}
+		parts = append(parts, p)
+	}
+	return ids, fmt.Sprintf("%s. Pass class %s for that reading.", strings.Join(parts, "; "), byNode[ids[0]][0])
+}
+
+func joinNote(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + " " + b
 }
 
 // FindClass resolves a class name, an ascendancy name or ID, or a start
@@ -290,12 +372,12 @@ func (g *Graph) why(n *Node, b *Build) string {
 		}
 	}
 	if !b.unlocked(n.Unlock) {
-		return "gated: " + g.unlockText(n.Unlock)
+		return "gated: " + g.unlockText(n.Unlock, b)
 	}
 	return "not connected to the build"
 }
 
-func (g *Graph) unlockText(u *Unlock) string {
+func (g *Graph) unlockText(u *Unlock, b *Build) string {
 	var parts []string
 	if u.Ascendancy != "" {
 		name := u.Ascendancy
@@ -308,7 +390,7 @@ func (g *Graph) unlockText(u *Unlock) string {
 		var names []string
 		for _, id := range u.Nodes {
 			if n := g.Nodes[id]; n != nil {
-				names = append(names, n.Name)
+				names = append(names, g.name(n, b))
 			}
 		}
 		parts = append(parts, "requires one of "+strings.Join(names, ", ")+" allocated")
@@ -420,7 +502,7 @@ func (g *Graph) PlanPath(b *Build, targets []Target, budget, ascBudget int) (*Pa
 		if n == nil {
 			continue
 		}
-		landmark[id] = "from allocated " + n.Name
+		landmark[id] = "from allocated " + g.name(n, b)
 		if n.Ascendancy == "" {
 			mainSet = append(mainSet, id)
 			r.Spent++
@@ -478,7 +560,7 @@ func (g *Graph) PlanPath(b *Build, targets []Target, budget, ascBudget int) (*Pa
 		path, from := g.pathTo(parent, bestID)
 		st.Cost, st.Path, st.After, st.Band = len(path), path, landmark[from], Band(len(path))
 		if st.After == "" {
-			st.After = "from " + g.Nodes[from].Name
+			st.After = "from " + g.name(g.Nodes[from], work)
 		}
 		if st.Ascendancy {
 			st.Remaining = ascBudget - r.AscSpent - r.AscPoints
@@ -490,8 +572,8 @@ func (g *Graph) PlanPath(b *Build, targets []Target, budget, ascBudget int) (*Pa
 		for i, id := range path {
 			pn := g.Nodes[id]
 			work.Allocated[id] = true
-			landmark[id] = "off the path to " + n.Name
-			onPath[id] = n.Name
+			landmark[id] = "off the path to " + st.Node.Name
+			onPath[id] = st.Node.Name
 			if st.Ascendancy {
 				ascSet = append(ascSet, id)
 			} else {
@@ -521,7 +603,7 @@ func (g *Graph) PlanPath(b *Build, targets []Target, budget, ascBudget int) (*Pa
 				st.Passes.Small = append(st.Passes.Small, v.Name)
 			}
 		}
-		landmark[bestID] = "after " + n.Name
+		landmark[bestID] = "after " + st.Node.Name
 		st.Passes.Small = countNames(st.Passes.Small)
 		if st.Cost > BandNearby && len(n.Recipe) > 0 {
 			st.Anoint = RecipeNames(n.Recipe)
@@ -736,7 +818,7 @@ func (g *Graph) Describe(id int, b *Build) NodeReport {
 		r.Recipe = RecipeNames(n.Recipe)
 	}
 	if n.Unlock != nil {
-		r.Unlock = g.unlockText(n.Unlock)
+		r.Unlock = g.unlockText(n.Unlock, b)
 	}
 	switch n.Kind {
 	case Mastery, AnointOnly:
@@ -954,7 +1036,7 @@ func (g *Graph) Summarize(b *Build, budget, ascBudget int) BuildReport {
 	slices.Sort(r.AscNotables)
 	for i, a := range keystones {
 		for _, c := range keystones[i+1:] {
-			r.Distances = append(r.Distances, Pair{A: g.Nodes[a].Name, B: g.Nodes[c].Name, Points: g.Distance(a, c, b)})
+			r.Distances = append(r.Distances, Pair{A: g.name(g.Nodes[a], b), B: g.name(g.Nodes[c], b), Points: g.Distance(a, c, b)})
 		}
 	}
 
@@ -978,7 +1060,7 @@ func (g *Graph) Summarize(b *Build, budget, ascBudget int) BuildReport {
 		}
 		for _, id := range ids {
 			if n := g.Nodes[id]; n != nil && !reach[id] {
-				r.Disconnected = append(r.Disconnected, n.Name)
+				r.Disconnected = append(r.Disconnected, g.name(n, b))
 			}
 		}
 	}

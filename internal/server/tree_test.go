@@ -145,3 +145,29 @@ func TestGetEntityTreeLine(t *testing.T) {
 		t.Errorf("tree_node after get_entity made %d requests, want 0", site.Requests.Load()-n)
 	}
 }
+
+// A name tree_nearby prints for a class can be passed back to tree_path,
+// tree_node and tree_nearby's allocated for that class.
+func TestTreeOverrideNameRoundTrip(t *testing.T) {
+	cs, _ := connect(t)
+	out := mustCall(t, cs, "tree_nearby", map[string]any{"class": "Witch", "query": "minion", "within": 10})
+	contains(t, out, "Raw Destruction (notable)", "Power of the Dead (notable)")
+
+	for name, header := range map[string]string{"Raw Destruction": "Raw Destruction", "Power of the Dead": "Power of the Dead", "51184": "Raw Destruction"} {
+		out = mustCall(t, cs, "tree_path", map[string]any{"class": "Witch", "targets": []string{name}})
+		contains(t, out, "# Path: Witch → "+header)
+		if strings.Contains(out, "Raw Power") {
+			t.Errorf("Witch path to %s prints the base name Raw Power:\n%s", name, out)
+		}
+	}
+
+	out = mustCall(t, cs, "tree_node", map[string]any{"name": "Raw Destruction", "class": "Witch"})
+	contains(t, out, "# Raw Destruction", "node 51184", "(as the Witch reads it)", "Base name: Raw Power")
+
+	out = mustCall(t, cs, "tree_nearby", map[string]any{"class": "Witch", "allocated": []string{"Raw Destruction"}, "within": 3})
+	contains(t, out, "Allocated Raw Destruction by their shortest connections")
+
+	// Without the Witch, the name still resolves, and the note says whose it is.
+	out = mustCall(t, cs, "tree_node", map[string]any{"name": "Raw Destruction"})
+	contains(t, out, "# Raw Power", "Raw Destruction is what the Witch calls Raw Power (node 51184)")
+}

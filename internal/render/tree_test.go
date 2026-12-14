@@ -47,7 +47,7 @@ func pathTo(t *testing.T, g *tree.Graph, b *tree.Build, names ...string) *tree.P
 	t.Helper()
 	var ts []tree.Target
 	for _, n := range names {
-		ids, _, err := g.Find(n)
+		ids, _, err := g.Find(n, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +62,7 @@ func pathTo(t *testing.T, g *tree.Graph, b *tree.Build, names ...string) *tree.P
 
 func nodeReports(t *testing.T, g *tree.Graph, name string, b *tree.Build) []tree.NodeReport {
 	t.Helper()
-	ids, _, err := g.Find(name)
+	ids, _, err := g.Find(name, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

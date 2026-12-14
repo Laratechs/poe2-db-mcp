@@ -1,6 +1,7 @@
 # Spell and Minion Damage
 small · node 1755
 (as the Witch reads it)
+Base name: Spell Damage (what other classes and poe2db call it)
 
 - 8% increased Spell Damage
 - Minions deal 8% increased Damage
