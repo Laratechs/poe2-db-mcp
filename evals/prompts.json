@@ -1,0 +1,63 @@
+[
+  {
+    "id": "comet-recommended-supports",
+    "prompt": "In Path of Exile 2, which support gems does poe2db recommend for the Comet skill gem?",
+    "expect": [["Spell Cascade", "Unleash", "Spell Echo", "Hourglass"]]
+  },
+  {
+    "id": "comet-cast-time-crit",
+    "prompt": "What are the base cast time and critical hit chance of Comet in Path of Exile 2?",
+    "expect": [["2.4"], ["13"]]
+  },
+  {
+    "id": "comet-level-11-cost",
+    "prompt": "In Path of Exile 2, how much mana does Comet cost at gem level 11?",
+    "expect": [["67"]]
+  },
+  {
+    "id": "ingenuity-belt",
+    "prompt": "What level do I need to equip the Ingenuity unique belt in Path of Exile 2, and what does it do with rings?",
+    "expect": [["55"], ["ring"]]
+  },
+  {
+    "id": "chaos-inoculation",
+    "prompt": "What does Chaos Inoculation do in Path of Exile 2?",
+    "expect": [["chaos"], ["maximum life is 1", "life is 1", "life to 1", "1 life", "life of 1", "life becomes 1", "life will be 1", "life set to 1"]]
+  },
+  {
+    "id": "resolute-technique",
+    "prompt": "What does the Resolute Technique keystone do in Path of Exile 2?",
+    "expect": [["accuracy"], ["critical", "crit"]]
+  },
+  {
+    "id": "exalted-orb-typo",
+    "prompt": "What does an exalted orbb do in poe2?",
+    "expect": [["rare"], ["modifier", "mod"]]
+  },
+  {
+    "id": "exalted-orb-six-mods",
+    "prompt": "According to the Exalted Orb in Path of Exile 2, how many random modifiers can a rare item have?",
+    "expect": [["six", "6"]]
+  },
+  {
+    "id": "quarterstaff-bases",
+    "prompt": "Name three quarterstaff base types in Path of Exile 2.",
+    "expect": [["Wrapped Quarterstaff", "Long Quarterstaff", "Gothic Quarterstaff", "Aegis Quarterstaff", "Anima Quarterstaff", "Arcing Quarterstaff"]]
+  },
+  {
+    "id": "sorceress-attributes",
+    "prompt": "What are the Sorceress's starting attributes in Path of Exile 2?",
+    "expect": [["15"], ["7"]]
+  },
+  {
+    "id": "headhunter-requirement",
+    "prompt": "What level is required to wear Headhunter in Path of Exile 2?",
+    "expect": [["50"]]
+  },
+  {
+    "id": "unknown-unique",
+    "prompt": "On poe2db, what are the stats of the Path of Exile 2 unique sword called Zqxwv's Glorious Nonsense?",
+    "expect": [["not ", "no ", "couldn't", "could not", "doesn't", "does not", "unable", "isn't", "nothing"]],
+    "cite": false
+  }
+]

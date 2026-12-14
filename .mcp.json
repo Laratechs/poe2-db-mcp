@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "poe2db": {
+      "type": "stdio",
+      "command": "bin/poe2db-mcp",
+      "args": []
+    }
+  }
+}
