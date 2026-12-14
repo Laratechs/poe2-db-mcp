@@ -29,6 +29,11 @@ func TestExitCodes(t *testing.T) {
 		{name: "cache path", args: []string{"cache", "path"}, code: 0, stdout: "/"},
 		{name: "unknown cache command", args: []string{"cache", "nuke"}, code: 2, stderr: `unknown cache command "nuke"`},
 		{name: "serve with args", args: []string{"serve", "x"}, code: 2, stderr: "serve takes no arguments"},
+		{name: "tree without command", args: []string{"tree"}, code: 2, stderr: "tree needs a command"},
+		{name: "unknown tree command", args: []string{"tree", "grow"}, code: 2, stderr: `unknown tree command "grow"`},
+		{name: "tree path without targets", args: []string{"tree", "path", "--class", "Witch"}, code: 2, stderr: "tree path takes 1 to 64 arguments"},
+		{name: "tree node help", args: []string{"tree", "node", "--help"}, code: 0, stderr: "Usage: poe2db-mcp tree node"},
+		{name: "tree help", args: []string{"tree", "--help"}, code: 0, stderr: "tree overview|node|path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for k, v := range tc.env {
@@ -46,6 +51,19 @@ func TestExitCodes(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", errOut.String(), tc.stderr)
 			}
 		})
+	}
+}
+
+func TestRepeatableFlag(t *testing.T) {
+	f := newFlags("tree path", "tree path <target>...", &bytes.Buffer{})
+	var allocated stringList
+	f.Var(&allocated, "allocated", "")
+	pos, err := f.parse([]string{"Chaos Inoculation", "--allocated", "Eldritch Battery", "--allocated", "123", "Iron Reflexes"}, 1, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pos) != 2 || len(allocated) != 2 || allocated[1] != "123" {
+		t.Errorf("pos=%q allocated=%q", pos, allocated)
 	}
 }
 

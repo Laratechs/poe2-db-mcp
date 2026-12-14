@@ -1,0 +1,249 @@
+<html data-bs-theme="dark" lang="us">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+<title>PoEDB</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta2/css/all.min.css" integrity="sha512-YWzhKL2whUzgiheMoBFwW8CKV4qpHQAEuvilg9FAn5VJUDwKZZxkJNuGM4XkWuk94WCrrwslk8yWNGmY1EduTA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/css/bootstrap.min.css" integrity="sha512-b2QcS5SsA8tZodcDtGRELiGv5SaKSk1vDHDaQRda0htPYWZ6046lr3kJ5bAAQdpV2mmA/4v0wQF9MyU6/pDIAg==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://cdn.poe2db.tw/css/stdtheme.1da20fbbe8309653.css" />
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.8.0/jquery.min.js" integrity="sha512-Vj+43uBV94+GKe8IqFvfT2x/Vd2O0yvHHQYZ+ytfZi4vKhFv/t8kbcNHyFB+wOe0dL2Ka789NQQGINeVsFqlLw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/5.3.2/js/bootstrap.bundle.min.js" integrity="sha512-X/YkDZyjTf4wyc2Vy16YGCPHwAY8rZJY+POgokZjQB2mhIRFJCckEGc6YyX9eNsPfn0PzThEuNs+uaomE5CO6A==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="https://cdn.poe2db.tw/js/poedb_header.1dd18cf7c44d4a51.js"></script>
+
+
+<style>
+:root {
+    --magic-color: #8888ff;
+    --highlight-color: #e8c060;
+    --weaponset1-color: red;
+    --weaponset2-color: green;
+}
+#passive_skill_tree {
+    width: 100vw;
+    height: 100vh;
+}
+.custom-popover {
+    --bs-popover-max-width: 600px;
+    //--bs-popover-body-color: blue;
+}
+ul.masteryEffects {
+    padding-left: 20;
+    list-style-position: outside;
+}
+body {
+    margin: 0;
+    background: #111;
+}
+line.weaponset1, path.weaponset1, circle.weaponset1 {
+    stroke: var(--weaponset1-color);
+}
+line.weaponset2, path.weaponset2, circle.weaponset2 {
+    stroke: var(--weaponset2-color);
+}
+circle.prevNew {
+    stroke: purple !important;
+    stroke-opacity: 0.9;
+}
+.border-new {
+    border-color: purple !important;
+}
+circle.prevModify {
+    stroke: chartreuse !important;
+    stroke-opacity: 0.9;
+}
+.border-modify {
+    border-color: chartreuse !important;
+}
+circle {
+    stroke-width: 17;
+    stroke-opacity: 1;
+}
+circle.hasFrame {
+    stroke-opacity: 0;
+}
+circle.normal {
+    stroke: grey;
+}
+circle.notable {
+    stroke-width: 27;
+    stroke: orange;
+}
+circle.keystone {
+    stroke-width: 40;
+    stroke: darkorange;
+}
+
+path.Druid1, line.Druid1 {
+    stroke: lightblue;
+}
+circle.notable.Druid1 {
+    stroke: lightblue;
+}
+circle.normal.Druid1 {
+    stroke: lightblue;
+}
+circle.mouseover {
+    stroke: blue;
+}
+circle.filter {
+    stroke-opacity: 1;
+    stroke-width: 40;
+    stroke: red;
+}
+line.highlight, path.highlight, circle.highlight {
+    stroke-opacity: 1;
+    stroke: var(--highlight-color);
+}
+line.highlight, path.highlight {
+    stroke-opacity: 1;
+    stroke-width: 40;
+}
+circle.highlight {
+    stroke-opacity: 1;
+    stroke-width: 40;
+}
+li.highlight {
+    stroke-opacity: 1;
+    color: var(--highlight-color);
+}
+path.pathing, line.pathing, circle.pathing {
+    stroke-opacity: 1;
+    stroke-width: 40;
+    stroke: blue;
+}
+#funcPanel {
+    position: fixed;
+    top: 0px;
+    right: 0px;
+}
+#statsPanel {
+    background: #111;
+    color: white;
+    overflow-y: auto;
+    max-height: 100vh;
+}
+#panelContent {
+    width: 336px;
+}
+#statsRows div:nth-child(even) {
+    background: linear-gradient(to right, rgba(18, 18, 18, 0) 0%, rgba(18, 18, 18, 255) 49%, rgba(18, 18, 18, 0) 100%);
+    background-color: #222;
+}
+#statsRows div {
+    font-size: 11pt;
+    padding: 5px;
+    border-top: 1px solid #9e9e9e;
+}
+.colourAugmented {
+    color: var(--magic-color);
+}
+[aria-expanded="false"].fa-square-caret-up:before {
+    content: "\f150"; // down
+}
+[aria-expanded="true"].fa-square-caret-up:before {
+    content: "\f151"; // up
+}
+.unselectable {
+    -moz-user-select: -moz-none;
+    -khtml-user-select: none;
+    -webkit-user-select: none;
+    -o-user-select: none;
+    user-select: none;
+}
+.collapsing {
+    -webkit-transition: none;
+    transition: none;
+    display: none;
+}
+.item_description {
+    color: #7f7f7f;
+    font-style: italic;
+}
+.KeywordPopups {
+    text-decoration: underline dotted;
+    -webkit-text-decoration: underline dotted;
+    text-underline-offset: 0.2em;
+    color: inherit;
+}
+.stats {
+    color: #8888ff;
+}
+</style>
+
+<script data-cfasync="false">window.nitroAds=window.nitroAds||{createAd:function(){return new Promise(e=>{window.nitroAds.queue.push(["createAd",arguments,e])})},addUserToken:function(){window.nitroAds.queue.push(["addUserToken",arguments])},queue:[]};</script>
+<script data-cfasync="false" async src="https://s.nitropay.com/ads-2013.js"></script>
+
+</head>
+<body>
+
+<div id="consent-box" style="display:none">
+  <button onclick="window.__cmp('showModal');">
+    Update cookie preferences
+  </button>
+</div>
+<script>
+  if (window["nitroAds"] && window["nitroAds"].loaded) {
+    document.getElementById("consent-box").style.display = window["__tcfapi"]
+      ? ""
+      : "none";
+  } else {
+    document.addEventListener(
+      "nitroAds.loaded",
+      () =>
+        (document.getElementById("consent-box").style.display = window["__tcfapi"]
+          ? ""
+          : "none")
+    );
+  }
+</script>
+
+
+<script>sidebar160("leftside_banner", "left");</script>
+
+<div id="funcPanel" class="d-flex">
+    <i class="p-1 bg-dark align-self-start fa-solid fa-square-caret-up fa-2x" role="button" data-bs-toggle="collapse" data-bs-target="#statsPanel" aria-expanded="true"></i>
+    <div id="statsPanel" class="collapse show">
+        <div>
+            <a href="/" class="p-2 d-inline-block">Home<i class="fa-solid fa-house"></i></a>
+            <button class="btn btn-small btn-success" id="download-build-guides">Download .build</button>
+        </div>
+        <div id="panelContent" class="collapse show">
+            <div id="info"></div>
+            <input id="filter" class="form-control" placeholder="Search">
+            <div class="form-check my-2" style="display: none">
+              <input class="form-check-input" type="checkbox" value="" id="checkShowPrev">
+              <label class="form-check-label" for="checkShowPrev">
+                Show Previous Version
+              </label>
+            </div>
+            <select class="form-select" style="display: none" aria-label="Default select example" id="selectJewelRadius">
+              <option value="0" selected>Jewel Radius</option>
+              <option value="800">Very Small</option>
+              <option value="1000">Small</option>
+              <option value="1300">Large</option>
+              <option value="1500">Very Large</option>
+            </select>
+            <div class="p-2" data-bs-toggle2="collapse" data-bs-target2="#statsRows">
+                <span class="p-1 bg-dark"><span id="pointsSpent"></span> / <span id="pointsTotal"></span></span>
+                <span class="p-1 bg-dark ms-2"><span id="ascendancyPointsSpent"></span> / <span id="ascendancyPointsTotal"></span></span>
+                <i class="p-1 bg-dark align-self-start fa-solid fa-square-caret-up" role="button" data-bs-toggle="collapse" data-bs-target="#statsRows" aria-expanded="true"></i>
+            </div>
+            <div id="statsRows" class="collapse show"></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.poe2db.tw/js/passive-skill-tree-canvas.9557820e1f16bdd3.js"></script>
+<script>
+let href = window.location.pathname;
+let lastPart = href.substring(href.lastIndexOf('/') + 1);
+if (lastPart == 'atlas-skill-tree' || lastPart == 'passive-skill-tree') {
+    window.location.href = window.location.href+'/';
+}
+</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"369404df4026486bb42f428b903a2162","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>

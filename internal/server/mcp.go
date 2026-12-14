@@ -25,6 +25,11 @@ How to use:
 2. Use get_entity for an entity's item card (stats, requirements, mods, description) and the list of its page's sections.
 3. Use get_section for the rows of one section, such as a gem's "Level Effect", "Supported By" or "Recommended Support Gems", or a unique's "Version history". Page through long sections with offset.
 
+Passive tree locality (where a node sits, what it costs):
+4. tree_overview maps the tree: class starts, ascendancies, budget, and every keystone's point cost from each start.
+5. tree_node shows one node (stats as the class reads them, cost from each start, nearest notables and keystones). tree_path costs targets from a class or an allocated build (names, node IDs or a poe2db share link) and lists what the path passes. tree_nearby lists what is cheap to reach from a build, filtered by kind or by a stat/theme such as "minion". tree_build summarises a share link.
+Whenever you recommend a passive, notable or keystone for a build, or judge whether one fits a build ("is X a good addition?"), call tree_path from the build's class and allocated nodes first, report the point cost, and say plainly when it is across the tree from the build (more than 20 points). A node can fit a build's theme and still be too far to be worth taking. Costs are shortest paths by point count, not judgements of value.
+
 Ground answers in what these tools return and cite the Source URL they print. If poe2db.tw does not have the answer, say so instead of guessing. Values like (212—787) are ranges across gem levels or item rolls.`
 
 func isJSON(format string) bool { return strings.EqualFold(format, "json") }
@@ -63,6 +68,54 @@ type CategoryInput struct {
 	Offset   int    `json:"offset,omitempty" jsonschema:"first entry to return, from 0 (default 0)"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"maximum entries, 1-500 (default 50)"`
 	Format   string `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+// TreeOverviewArgs is the input of tree_overview.
+type TreeOverviewArgs struct {
+	Class  string `json:"class,omitempty" jsonschema:"sort keystones by point cost from this class's start, e.g. Witch"`
+	Format string `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+// TreeNodeArgs is the input of tree_node.
+type TreeNodeArgs struct {
+	Name   string `json:"name" jsonschema:"node name or node ID, e.g. Chaos Inoculation, Eldritch Battery or Spell Damage"`
+	Class  string `json:"class,omitempty" jsonschema:"character class (e.g. Witch) or ascendancy (e.g. Lich, Infernalist); some nodes read differently per class"`
+	Format string `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+// TreePathArgs is the input of tree_path.
+type TreePathArgs struct {
+	Class     string   `json:"class,omitempty" jsonschema:"character class (e.g. Witch) or ascendancy (e.g. Lich, Infernalist); required unless allocated holds a share link"`
+	Targets   []string `json:"targets" jsonschema:"nodes to reach: names or node IDs, e.g. [\"Chaos Inoculation\", \"Eldritch Battery\"]"`
+	Allocated []string `json:"allocated,omitempty" jsonschema:"nodes the build already has: names (connected to the start by their shortest paths), node IDs, or one poe2db tree share link (https://poe2db.tw/us/passive-skill-tree/...), which also sets the class"`
+	Points    int      `json:"points,omitempty" jsonschema:"passive point budget (default 123)"`
+	Format    string   `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+// TreeNearbyArgs is the input of tree_nearby.
+type TreeNearbyArgs struct {
+	Class     string   `json:"class,omitempty" jsonschema:"character class (e.g. Witch) or ascendancy (e.g. Lich); searches from its start when allocated is empty"`
+	Allocated []string `json:"allocated,omitempty" jsonschema:"nodes the build already has: names (connected to the start by their shortest paths), node IDs, or one poe2db tree share link (https://poe2db.tw/us/passive-skill-tree/...), which also sets the class"`
+	Within    int      `json:"within,omitempty" jsonschema:"maximum marginal cost in points (default 10)"`
+	Kind      string   `json:"kind,omitempty" jsonschema:"node kinds, comma-separated: notable, keystone, jewel socket, small, attribute (default notable,keystone)"`
+	Query     string   `json:"query,omitempty" jsonschema:"only nodes whose name, stats or theme tag match, e.g. minion, energy shield, fire"`
+	Offset    int      `json:"offset,omitempty" jsonschema:"first result to return, from 0 (default 0)"`
+	Limit     int      `json:"limit,omitempty" jsonschema:"maximum results, 1-100 (default 15)"`
+	Format    string   `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+// TreeBuildArgs is the input of tree_build.
+type TreeBuildArgs struct {
+	Link   string `json:"link" jsonschema:"a poe2db passive tree share link: https://poe2db.tw/us/passive-skill-tree/<code>, or just the code"`
+	Points int    `json:"points,omitempty" jsonschema:"passive point budget (default 123)"`
+	Format string `json:"format,omitempty" jsonschema:"output form: markdown (default, compact) or json (structured)"`
+}
+
+func treeOut(r *TreeResult, format string) (*mcp.CallToolResult, any, error) {
+	if isJSON(format) {
+		return jsonResult(r)
+	}
+	return text(r.Markdown), nil, nil
 }
 
 // NewMCPServer returns an MCP server exposing svc's lookups as tools.
@@ -148,6 +201,60 @@ func NewMCPServer(svc *Service, opts *mcp.ServerOptions) *mcp.Server {
 				return jsonResult(r)
 			}
 			return text(CategoryMarkdown(r)), nil, nil
+		})
+
+	mcp.AddTool(s, tool("tree_overview", "Map the Path of Exile 2 passive tree",
+		"Map of the passive skill tree: class starts (shared by class pairs), ascendancies, point budget, and every keystone's point cost from each class start. With class, keystones are sorted by cost from that class. The cheapest way to get your bearings before costing a build."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in TreeOverviewArgs) (*mcp.CallToolResult, any, error) {
+			r, err := svc.TreeOverview(ctx, in.Class)
+			if err != nil {
+				return nil, nil, err
+			}
+			return treeOut(r, in.Format)
+		})
+
+	mcp.AddTool(s, tool("tree_node", "Get a passive tree node",
+		"One passive tree node by name or ID (including small nodes such as Spell Damage that have no poe2db page): kind, stats as the given class reads them, ascendancy, gating, anoint recipe, point cost from each class start, and the nearest notables, keystones and jewel sockets. Repeated names list every node."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in TreeNodeArgs) (*mcp.CallToolResult, any, error) {
+			r, err := svc.TreeNode(ctx, in.Name, in.Class)
+			if err != nil {
+				return nil, nil, err
+			}
+			return treeOut(r, in.Format)
+		})
+
+	mcp.AddTool(s, tool("tree_path", "Cost passive tree targets for a build",
+		"Point cost to reach passive tree targets from a class start or an allocated build: total points against the budget, the order to take them, each target's marginal cost and band (adjacent ≤5, nearby 6-10, detour 11-20, across the tree >20), and what each path passes (notables, keystones, attribute nodes, themes). Lists targets that cannot be pathed (anoint-only, gated, another ascendancy) with the reason. Use before recommending a passive for a build."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in TreePathArgs) (*mcp.CallToolResult, any, error) {
+			r, err := svc.TreePath(ctx, TreePathInput{Class: in.Class, Targets: in.Targets, Allocated: in.Allocated, Points: in.Points})
+			if err != nil {
+				return nil, nil, err
+			}
+			return treeOut(r, in.Format)
+		})
+
+	mcp.AddTool(s, tool("tree_nearby", "Find passives near a build",
+		"Notables and keystones (or other kinds) reachable within a number of points from a class start or an allocated build, cheapest first, with their stats. Filter by a stat or theme such as minion, energy shield or fire. Answers what to pick up near a build, or where the nearest cluster of a theme is. Paginated."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in TreeNearbyArgs) (*mcp.CallToolResult, any, error) {
+			r, err := svc.TreeNearby(ctx, TreeNearbyInput{Class: in.Class, Allocated: in.Allocated, Within: in.Within,
+				Kind: in.Kind, Query: in.Query, Offset: in.Offset, Limit: in.Limit})
+			if err != nil {
+				return nil, nil, err
+			}
+			return treeOut(r, in.Format)
+		})
+
+	mcp.AddTool(s, tool("tree_build", "Summarise a passive tree build link",
+		"Summarise a poe2db passive tree share link: class and ascendancy, points used against the budget, keystones and the distances between them, notables, theme histogram, and nodes not connected to the start."),
+		func(ctx context.Context, _ *mcp.CallToolRequest, in TreeBuildArgs) (*mcp.CallToolResult, any, error) {
+			if strings.TrimSpace(in.Link) == "" {
+				return nil, nil, fmt.Errorf("link is empty; give a poe2db passive tree share link")
+			}
+			r, err := svc.TreeBuild(ctx, "", []string{in.Link}, in.Points)
+			if err != nil {
+				return nil, nil, err
+			}
+			return treeOut(r, in.Format)
 		})
 	return s
 }

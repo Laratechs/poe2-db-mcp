@@ -14,6 +14,7 @@ import (
 
 	"github.com/Laratechs/poe2-db-mcp/internal/fetch"
 	"github.com/Laratechs/poe2-db-mcp/internal/server"
+	"github.com/Laratechs/poe2-db-mcp/internal/tree"
 )
 
 func liveService(t *testing.T) *server.Service {
@@ -66,5 +67,32 @@ func TestLiveSite(t *testing.T) {
 	}
 	if sup.Total < 50 || !strings.Contains(sup.Section.Text[0], " · ") {
 		t.Errorf("Comet Supported By: total=%d first=%q", sup.Total, sup.Section.Text)
+	}
+}
+
+func TestLiveSiteTree(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	svc := liveService(t)
+
+	l, err := svc.Tree(ctx)
+	if err != nil {
+		t.Fatalf("tree discovery or load failed: %v", err)
+	}
+	t.Logf("tree %s (previous %s) from %s", l.Source.Version, l.Source.Previous, l.Source.URL)
+	o := l.Overview(nil)
+	if n := o.Counts["keystones"]; n <= 30 {
+		t.Errorf("tree has %d keystones, want > 30", n)
+	}
+	if n := o.Counts["main tree nodes"]; n <= 4000 {
+		t.Errorf("tree has %d main-tree nodes, want > 4000", n)
+	}
+	r, err := svc.TreePath(ctx, server.TreePathInput{Class: "Witch", Targets: []string{"Chaos Inoculation"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, ok := r.Data.(*tree.PathReport)
+	if !ok || len(pr.Steps) != 1 || pr.Points < 10 || pr.Points > 30 {
+		t.Errorf("Witch → Chaos Inoculation: want 10-30 points, got:\n%s", r.Markdown)
 	}
 }

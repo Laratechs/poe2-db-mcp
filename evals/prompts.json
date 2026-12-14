@@ -59,5 +59,29 @@
     "prompt": "On poe2db, what are the stats of the Path of Exile 2 unique sword called Zqxwv's Glorious Nonsense?",
     "expect": [["not ", "no ", "couldn't", "could not", "doesn't", "does not", "unable", "isn't", "nothing"]],
     "cite": false
+  },
+  {
+    "id": "tree-witch-ci-cost",
+    "prompt": "As a Witch in Path of Exile 2, how many passive points does it take to reach Chaos Inoculation?",
+    "expect": [["16"]],
+    "tools": ["tree_path", "tree_node", "tree_overview", "tree_nearby", "get_entity"]
+  },
+  {
+    "id": "tree-duelist-closest-keystones",
+    "prompt": "In Path of Exile 2, which keystones are closest to the Duelist start on the passive tree?",
+    "expect": [["Bulwark", "Crimson Assault", "Trarthan Ingenuity"]],
+    "tools": ["tree_path", "tree_node", "tree_overview", "tree_nearby", "tree_build"]
+  },
+  {
+    "id": "tree-giants-blood-far",
+    "prompt": "My Path of Exile 2 Witch build has Eldritch Battery. Is Giant's Blood a reasonable addition?",
+    "expect": [["28", "27", "29"], ["across the tree", "opposite", "other side", "far side", "far from", "long way", "far away", "distant"]],
+    "tools": ["tree_path", "tree_node", "tree_overview", "tree_nearby", "tree_build"]
+  },
+  {
+    "id": "tree-near-ci",
+    "prompt": "What's cheap to pick up near Chaos Inoculation for a Witch in Path of Exile 2?",
+    "expect": [["Ritual Cadence", "Withering Disintegration", "Pure Energy"]],
+    "tools": ["tree_path", "tree_node", "tree_overview", "tree_nearby", "tree_build"]
   }
 ]

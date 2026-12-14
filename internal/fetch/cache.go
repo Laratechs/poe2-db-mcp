@@ -17,8 +17,10 @@ type Cache struct {
 }
 
 type meta struct {
-	URL       string    `json:"url"`
-	FetchedAt time.Time `json:"fetched_at"`
+	URL          string    `json:"url"`
+	FetchedAt    time.Time `json:"fetched_at"`
+	ETag         string    `json:"etag,omitempty"`
+	LastModified string    `json:"last_modified,omitempty"`
 }
 
 // DefaultCacheDir is $XDG_CACHE_HOME/poe2db-mcp, or the OS user cache dir.
@@ -42,23 +44,44 @@ func (c *Cache) paths(url string) (body, metaPath string) {
 // Get returns the cached response for url if it is younger than ttl
 // (Forever never expires).
 func (c *Cache) Get(url string, ttl time.Duration, now time.Time) (Response, bool) {
-	bodyPath, metaPath := c.paths(url)
+	m, ok := c.meta(url)
+	if !ok || (ttl != Forever && now.Sub(m.FetchedAt) >= ttl) {
+		return Response{}, false
+	}
+	return c.load(url, m)
+}
+
+// Stale returns the cached response for url whatever its age, so it can be
+// revalidated.
+func (c *Cache) Stale(url string) (Response, bool) {
+	m, ok := c.meta(url)
+	if !ok {
+		return Response{}, false
+	}
+	return c.load(url, m)
+}
+
+func (c *Cache) meta(url string) (meta, bool) {
+	_, metaPath := c.paths(url)
 	raw, err := os.ReadFile(metaPath)
 	if err != nil {
-		return Response{}, false
+		return meta{}, false
 	}
 	var m meta
 	if json.Unmarshal(raw, &m) != nil || m.URL != url {
-		return Response{}, false
+		return meta{}, false
 	}
-	if ttl != Forever && now.Sub(m.FetchedAt) >= ttl {
-		return Response{}, false
-	}
+	return m, true
+}
+
+func (c *Cache) load(url string, m meta) (Response, bool) {
+	bodyPath, _ := c.paths(url)
 	body, err := os.ReadFile(bodyPath)
 	if err != nil {
 		return Response{}, false
 	}
-	return Response{URL: url, Body: body, FetchedAt: m.FetchedAt, FromCache: true}, true
+	return Response{URL: url, Body: body, FetchedAt: m.FetchedAt, FromCache: true,
+		ETag: m.ETag, LastModified: m.LastModified}, true
 }
 
 // Put stores r. The body is written before the metadata, so a reader never
@@ -71,7 +94,7 @@ func (c *Cache) Put(r Response) error {
 	if err := writeAtomic(bodyPath, r.Body); err != nil {
 		return err
 	}
-	m, err := json.Marshal(meta{URL: r.URL, FetchedAt: r.FetchedAt})
+	m, err := json.Marshal(meta{URL: r.URL, FetchedAt: r.FetchedAt, ETag: r.ETag, LastModified: r.LastModified})
 	if err != nil {
 		return err
 	}

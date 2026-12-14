@@ -36,6 +36,14 @@ Usage:
   poe2db-mcp categories                      list index categories
   poe2db-mcp category <category> [--offset N] [--limit N]
                                              list entities in a category
+  poe2db-mcp tree overview [--class C]       class starts, ascendancies, keystone costs
+  poe2db-mcp tree node <name> [--class C]    one passive tree node and what is near it
+  poe2db-mcp tree path <target>... [--class C] [--allocated A]... [--points N]
+                                             point cost to reach targets from a build
+  poe2db-mcp tree nearby [--class C] [--allocated A]... [--within N] [--kind K] [--query Q]
+                                             notables and keystones close to a build
+  poe2db-mcp tree build <share-link>         summarise a poe2db passive tree link
+  poe2db-mcp tree refresh                    re-discover and reload the passive tree
   poe2db-mcp index refresh                   re-discover and reload the search index
   poe2db-mcp cache clear                     delete cached pages
   poe2db-mcp cache path                      print the cache directory
@@ -157,6 +165,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return cmdCategories(ctx, e, args, stdout)
 	case "category":
 		return cmdCategory(ctx, e, args, stdout)
+	case "tree":
+		return cmdTree(ctx, e, args, stdout)
 	case "index":
 		return cmdIndex(ctx, e, args, stdout)
 	case "cache":
@@ -366,4 +376,106 @@ func cmdCache(e env, args []string, w io.Writer) error {
 	default:
 		return fmt.Errorf("%w: unknown cache command %q (want clear or path)", errUsage, strings.TrimSpace(pos[0]))
 	}
+}
+
+// stringList is a repeatable string flag.
+type stringList []string
+
+func (l *stringList) String() string     { return strings.Join(*l, ", ") }
+func (l *stringList) Set(v string) error { *l = append(*l, v); return nil }
+
+const treeUsage = "tree overview|node|path|nearby|build|refresh ..."
+
+func cmdTree(ctx context.Context, e env, args []string, w io.Writer) error {
+	if len(args) == 0 {
+		return fmt.Errorf("%w: tree needs a command: overview, node, path, nearby, build or refresh", errUsage)
+	}
+	sub, args := args[0], args[1:]
+	if sub == "-h" || sub == "--help" || sub == "help" {
+		_, err := fmt.Fprintf(e.stderr, "Usage: poe2db-mcp %s\nRun 'poe2db-mcp tree <command> --help' for a command's flags.\n", treeUsage)
+		return err
+	}
+	svc := e.service()
+	var (
+		r   *server.TreeResult
+		err error
+		f   *flags
+	)
+	switch sub {
+	case "overview":
+		f = newFlags("tree overview", "tree overview [--class C] [--json]", e.stderr)
+		class := f.String("class", "", "sort keystones by cost from this class's start")
+		if _, err := f.parse(args, 0, 0); err != nil {
+			return err
+		}
+		r, err = svc.TreeOverview(ctx, *class)
+	case "node":
+		f = newFlags("tree node", "tree node <name or ID> [--class C] [--json]", e.stderr)
+		class := f.String("class", "", "class or ascendancy, for class-specific node text")
+		pos, perr := f.parse(args, 1, 1)
+		if perr != nil {
+			return perr
+		}
+		r, err = svc.TreeNode(ctx, pos[0], *class)
+	case "path":
+		f = newFlags("tree path", "tree path <target>... [--class C] [--allocated A]... [--points N] [--json]", e.stderr)
+		class := f.String("class", "", "class or ascendancy the build starts from")
+		var allocated stringList
+		f.Var(&allocated, "allocated", "a node the build has (name or ID), or a share link; repeatable")
+		pts := f.Int("points", 0, "passive point budget (default 123)")
+		pos, perr := f.parse(args, 1, 64)
+		if perr != nil {
+			return perr
+		}
+		r, err = svc.TreePath(ctx, server.TreePathInput{Class: *class, Targets: pos, Allocated: allocated, Points: *pts})
+	case "nearby":
+		f = newFlags("tree nearby", "tree nearby [--class C] [--allocated A]... [--within N] [--kind K] [--query Q] [--offset N] [--limit N] [--json]", e.stderr)
+		class := f.String("class", "", "class or ascendancy to search from")
+		var allocated stringList
+		f.Var(&allocated, "allocated", "a node the build has (name or ID), or a share link; repeatable")
+		within := f.Int("within", 10, "maximum marginal cost in points")
+		kind := f.String("kind", "", "node kinds, comma-separated: notable, keystone, jewel socket, small, attribute")
+		query := f.String("query", "", "only nodes whose name, stats or theme match, e.g. minion")
+		offset := f.Int("offset", 0, "first result to show, from 0")
+		limit := f.Int("limit", 15, "maximum results (1-100)")
+		if _, perr := f.parse(args, 0, 0); perr != nil {
+			return perr
+		}
+		r, err = svc.TreeNearby(ctx, server.TreeNearbyInput{Class: *class, Allocated: allocated, Within: *within,
+			Kind: *kind, Query: *query, Offset: *offset, Limit: *limit})
+	case "build":
+		f = newFlags("tree build", "tree build <share-link> [--points N] [--json]", e.stderr)
+		pts := f.Int("points", 0, "passive point budget (default 123)")
+		pos, perr := f.parse(args, 1, 1)
+		if perr != nil {
+			return perr
+		}
+		r, err = svc.TreeBuild(ctx, "", pos, *pts)
+	case "refresh":
+		f = newFlags("tree refresh", "tree refresh [--json]", e.stderr)
+		if _, perr := f.parse(args, 0, 0); perr != nil {
+			return perr
+		}
+		l, lerr := svc.RefreshTree(ctx)
+		if lerr != nil {
+			return lerr
+		}
+		info := map[string]any{"version": l.Source.Version, "previous": l.Source.Previous, "url": l.Source.URL,
+			"nodes": len(l.Nodes), "fetched_at": l.FetchedAt}
+		if f.json {
+			return printJSON(w, info)
+		}
+		_, err = fmt.Fprintf(w, "Loaded tree %s (%d nodes) from %s\n", l.Source.Version, len(l.Nodes), l.Source.URL)
+		return err
+	default:
+		return fmt.Errorf("%w: unknown tree command %q (want overview, node, path, nearby, build or refresh)", errUsage, sub)
+	}
+	if err != nil {
+		return err
+	}
+	if f.json {
+		return printJSON(w, r)
+	}
+	_, err = fmt.Fprint(w, r.Markdown)
+	return err
 }

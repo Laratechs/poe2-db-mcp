@@ -33,6 +33,7 @@ type Site struct {
 //	/us/            → us/index.html
 //	/us/<slug>      → us/<slug>.html (404 when absent)
 //	/cdn/<path>     → cdn/<path>
+//	/data/<path>    → data/<path> (the passive tree JSON)
 func New(t testing.TB) *Site {
 	t.Helper()
 	root := Dir()
@@ -47,6 +48,8 @@ func New(t testing.TB) *Site {
 			file = filepath.Join(root, "us", filepath.Base(p)+".html")
 		case strings.HasPrefix(p, "/cdn/"):
 			file = filepath.Join(root, "cdn", filepath.FromSlash(strings.TrimPrefix(p, "/cdn/")))
+		case strings.HasPrefix(p, "/data/") && !strings.Contains(p, ".."):
+			file = filepath.Join(root, "data", filepath.FromSlash(strings.TrimPrefix(p, "/data/")))
 		default:
 			http.NotFound(w, r)
 			return

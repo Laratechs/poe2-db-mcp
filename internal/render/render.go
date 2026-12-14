@@ -24,6 +24,7 @@ type Meta struct {
 	Category  string    // index category, if known
 	FetchedAt time.Time // when the page was fetched from the site
 	Note      string    // e.g. how a fuzzy name was resolved
+	Tree      string    // passive tree locality line, if the entity is a node
 }
 
 // Source is the citation line that ends every output.
@@ -64,6 +65,9 @@ func Entity(p *parse.Page, m Meta, budget int) string {
 		fmt.Fprintf(&body, "\n%s\n", p.Summary)
 	}
 
+	if m.Tree != "" {
+		fmt.Fprintf(&tail, "\n%s\n", m.Tree)
+	}
 	if len(p.Sections) > 0 {
 		tail.WriteString("\n## Sections\nCall get_section with one of these titles for its rows.\n")
 		for _, s := range p.Sections {

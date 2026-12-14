@@ -177,3 +177,54 @@ func TestRateLimitHonoursContext(t *testing.T) {
 		t.Fatalf("err = %v, want deadline exceeded", err)
 	}
 }
+
+func TestStaleCopyIsRevalidated(t *testing.T) {
+	var full, notModified atomic.Int32
+	body := "v1"
+	c, srv := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		etag := `W/"` + body + `"`
+		if r.Header.Get("If-None-Match") == etag {
+			notModified.Add(1)
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full.Add(1)
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Last-Modified", "Fri, 11 Dec 2026 10:33:01 GMT")
+		_, _ = w.Write([]byte(body))
+	}), true)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	c.Now = func() time.Time { return now }
+	ctx := context.Background()
+	url := srv.URL + "/data/tree.json"
+
+	if _, err := c.Get(ctx, url, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Hour)
+	r, err := c.Get(ctx, url, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Revalidated || string(r.Body) != "v1" || full.Load() != 1 || notModified.Load() != 1 {
+		t.Fatalf("revalidation: revalidated=%v body=%q full=%d 304s=%d", r.Revalidated, r.Body, full.Load(), notModified.Load())
+	}
+	if !r.FetchedAt.Equal(now) {
+		t.Errorf("FetchedAt = %v, want the revalidation time %v", r.FetchedAt, now)
+	}
+	// The revalidation restarts the TTL.
+	if r, _ := c.Get(ctx, url, time.Hour); !r.FromCache || r.Revalidated || full.Load()+notModified.Load() != 2 {
+		t.Errorf("after revalidation: FromCache=%v requests=%d", r.FromCache, full.Load()+notModified.Load())
+	}
+
+	// A changed file is downloaded in full.
+	body = "v2"
+	now = now.Add(2 * time.Hour)
+	r, err = c.Get(ctx, url, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Revalidated || string(r.Body) != "v2" || full.Load() != 2 {
+		t.Errorf("changed file: revalidated=%v body=%q full=%d", r.Revalidated, r.Body, full.Load())
+	}
+}

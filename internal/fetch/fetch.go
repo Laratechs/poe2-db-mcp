@@ -49,8 +49,15 @@ func (e *StatusError) Is(target error) bool {
 type Response struct {
 	URL       string
 	Body      []byte
-	FetchedAt time.Time
+	FetchedAt time.Time // when the site last served or confirmed this body
 	FromCache bool
+	// Validators the site sent, used to revalidate a stale copy with a
+	// conditional GET instead of downloading it again.
+	ETag         string
+	LastModified string
+	// Revalidated is set when a stale cached copy was confirmed unchanged
+	// by the site (HTTP 304).
+	Revalidated bool
 }
 
 // Client fetches URLs with rate limiting, caching and retries.
@@ -93,19 +100,32 @@ func (c *Client) Page(ctx context.Context, slug string, ttl time.Duration) (Resp
 }
 
 // Get returns the body at url, from the cache when a copy younger than ttl
-// exists, otherwise from the network.
+// exists, otherwise from the network. A stale copy that carries an ETag or
+// Last-Modified date is revalidated with a conditional GET, so an unchanged
+// large file costs one small request.
 func (c *Client) Get(ctx context.Context, url string, ttl time.Duration) (Response, error) {
+	var stale *Response
 	if c.Cache != nil {
 		if r, ok := c.Cache.Get(url, ttl, c.Now()); ok {
 			c.Logger.Debug("cache hit", "url", url)
 			return r, nil
 		}
+		if r, ok := c.Cache.Stale(url); ok && (r.ETag != "" || r.LastModified != "") {
+			stale = &r
+		}
 	}
-	body, err := c.fetch(ctx, url)
+	res, err := c.fetch(ctx, url, stale)
 	if err != nil {
 		return Response{}, err
 	}
-	r := Response{URL: url, Body: body, FetchedAt: c.Now()}
+	var r Response
+	if res.notModified {
+		c.Logger.Debug("not modified", "url", url)
+		r = *stale
+		r.FetchedAt, r.Revalidated = c.Now(), true
+	} else {
+		r = Response{URL: url, Body: res.body, FetchedAt: c.Now(), ETag: res.etag, LastModified: res.lastModified}
+	}
 	if c.Cache != nil {
 		if err := c.Cache.Put(r); err != nil {
 			c.Logger.Warn("cache write failed", "url", url, "err", err)
@@ -114,17 +134,24 @@ func (c *Client) Get(ctx context.Context, url string, ttl time.Duration) (Respon
 	return r, nil
 }
 
-func (c *Client) fetch(ctx context.Context, url string) ([]byte, error) {
+// result is the outcome of one successful request.
+type result struct {
+	body               []byte
+	etag, lastModified string
+	notModified        bool
+}
+
+func (c *Client) fetch(ctx context.Context, url string, stale *Response) (result, error) {
 	var lastErr error
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
 		if attempt > 0 {
 			if err := sleep(ctx, c.Backoff*time.Duration(1<<(attempt-1))); err != nil {
-				return nil, err
+				return result{}, err
 			}
 		}
-		body, retry, err := c.once(ctx, url)
+		res, retry, err := c.once(ctx, url, stale)
 		if err == nil {
-			return body, nil
+			return res, nil
 		}
 		lastErr = err
 		if !retry {
@@ -132,35 +159,48 @@ func (c *Client) fetch(ctx context.Context, url string) ([]byte, error) {
 		}
 		c.Logger.Warn("retrying", "url", url, "attempt", attempt+1, "err", err)
 	}
-	return nil, lastErr
+	return result{}, lastErr
 }
 
-// once makes one request. It reports whether a failure is worth retrying.
-func (c *Client) once(ctx context.Context, url string) ([]byte, bool, error) {
+// once makes one request, conditional when stale is given. It reports
+// whether a failure is worth retrying.
+func (c *Client) once(ctx context.Context, url string, stale *Response) (result, bool, error) {
 	if err := c.wait(ctx); err != nil {
-		return nil, false, err
+		return result{}, false, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, false, err
+		return result{}, false, err
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
-	c.Logger.Debug("GET", "url", url)
+	if stale != nil {
+		if stale.ETag != "" {
+			req.Header.Set("If-None-Match", stale.ETag)
+		}
+		if stale.LastModified != "" {
+			req.Header.Set("If-Modified-Since", stale.LastModified)
+		}
+	}
+	c.Logger.Debug("GET", "url", url, "conditional", stale != nil)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, ctx.Err() == nil, fmt.Errorf("GET %s: %w", url, err)
+		return result{}, ctx.Err() == nil, fmt.Errorf("GET %s: %w", url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotModified && stale != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		return result{notModified: true}, false, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return nil, resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests,
+		return result{}, resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests,
 			&StatusError{URL: url, Code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes))
 	if err != nil {
-		return nil, true, fmt.Errorf("GET %s: reading body: %w", url, err)
+		return result{}, true, fmt.Errorf("GET %s: reading body: %w", url, err)
 	}
-	return body, false, nil
+	return result{body: body, etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified")}, false, nil
 }
 
 // wait blocks until Interval has passed since the previous request.

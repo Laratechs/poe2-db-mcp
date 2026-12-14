@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/Laratechs/poe2-db-mcp/internal/index"
 	"github.com/Laratechs/poe2-db-mcp/internal/parse"
 	"github.com/Laratechs/poe2-db-mcp/internal/render"
+	"github.com/Laratechs/poe2-db-mcp/internal/tree"
 )
 
 // Service answers lookups against poe2db.tw.
@@ -25,6 +27,10 @@ type Service struct {
 	mu       sync.Mutex
 	ix       *index.Index
 	ixLoaded time.Time
+
+	treeMu      sync.Mutex
+	tree        *tree.Loaded
+	treeChecked time.Time
 }
 
 // NewService returns a Service using c, with pages fresh for pageTTL.
@@ -118,13 +124,18 @@ type EntityResult struct {
 	URL       string      `json:"url"`
 	FetchedAt time.Time   `json:"fetched_at"`
 	Note      string      `json:"note,omitempty"`
+	Tree      string      `json:"tree,omitempty"` // cost from each class start, for passives
 	Page      *parse.Page `json:"page"`
 }
 
 // Meta is the render metadata for this result.
 func (r *EntityResult) Meta() render.Meta {
-	return render.Meta{URL: r.URL, Category: r.Entry.Category, FetchedAt: r.FetchedAt, Note: r.Note}
+	return render.Meta{URL: r.URL, Category: r.Entry.Category, FetchedAt: r.FetchedAt, Note: r.Note, Tree: r.Tree}
 }
+
+// treeCategories are index categories whose pages can be passive tree
+// nodes (keystones are filed under Keywords).
+var treeCategories = []string{"Passive", "Keywords", "Ascendancy"}
 
 // Entity resolves name (a name or slug) and returns its parsed page.
 // Names not exactly in the index are resolved by search; names not in the
@@ -153,10 +164,14 @@ func (s *Service) Entity(ctx context.Context, name string) (*EntityResult, error
 	if err != nil {
 		return nil, err
 	}
-	return &EntityResult{
+	r := &EntityResult{
 		Entry: entry, URL: fetch.DefaultBaseURL + "/us/" + entry.Slug,
 		FetchedAt: resp.FetchedAt, Note: note, Page: page,
-	}, nil
+	}
+	if slices.Contains(treeCategories, entry.Category) {
+		r.Tree = s.treeLine(ctx, entry.Name)
+	}
+	return r, nil
 }
 
 func (s *Service) resolve(ctx context.Context, ix *index.Index, name string) (index.Entry, string, error) {

@@ -92,7 +92,8 @@ func TestInitializeAndListTools(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"get_entity", "get_section", "list_categories", "list_category", "search"}; !slices.Equal(names, want) {
+	if want := []string{"get_entity", "get_section", "list_categories", "list_category", "search",
+		"tree_build", "tree_nearby", "tree_node", "tree_overview", "tree_path"}; !slices.Equal(names, want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}
 
@@ -107,6 +108,17 @@ func TestInitializeAndListTools(t *testing.T) {
 		}
 		return nil
 	}
+	path := schema("tree_path")
+	if req, _ := path["required"].([]any); len(req) != 1 || req[0] != "targets" {
+		t.Errorf("tree_path required = %v, want [targets]", req)
+	}
+	if props, _ := path["properties"].(map[string]any); props["allocated"] == nil || props["class"] == nil || props["points"] == nil {
+		t.Errorf("tree_path schema properties = %v", props)
+	}
+	if !strings.Contains(init.Instructions, "tree_path") {
+		t.Error("instructions do not mention tree_path")
+	}
+
 	sec := schema("get_section")
 	req, _ := sec["required"].([]any)
 	if len(req) != 2 || !slices.Contains(req, any("name")) || !slices.Contains(req, any("section")) {

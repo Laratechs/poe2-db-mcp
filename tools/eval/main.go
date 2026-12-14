@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -22,6 +23,7 @@ type evalCase struct {
 	Prompt string     `json:"prompt"`
 	Expect [][]string `json:"expect"` // every group must match; any string in a group matches it
 	Cite   *bool      `json:"cite"`   // default true: the answer must name poe2db.tw
+	Tools  []string   `json:"tools"`  // if set, one of these poe2db tools must have been called
 }
 
 type outcome struct {
@@ -89,6 +91,10 @@ func check(c evalCase, o outcome) []string {
 	}
 	if !used {
 		problems = append(problems, "no poe2db tool was called")
+	} else if len(c.Tools) > 0 && !slices.ContainsFunc(o.tools, func(t string) bool {
+		return slices.Contains(c.Tools, strings.TrimPrefix(t, "mcp__poe2db__"))
+	}) {
+		problems = append(problems, fmt.Sprintf("none of %v was called", c.Tools))
 	}
 	answer := strings.ToLower(o.answer)
 	for _, group := range c.Expect {
@@ -115,7 +121,8 @@ func runClaude(prompt, mcpConfig, model string, timeout time.Duration) outcome {
 	args := []string{
 		"-p", prompt,
 		"--mcp-config", mcpConfig, "--strict-mcp-config",
-		"--allowedTools", "mcp__poe2db__search,mcp__poe2db__get_entity,mcp__poe2db__get_section,mcp__poe2db__list_categories,mcp__poe2db__list_category",
+		"--allowedTools", "mcp__poe2db__search,mcp__poe2db__get_entity,mcp__poe2db__get_section,mcp__poe2db__list_categories,mcp__poe2db__list_category," +
+			"mcp__poe2db__tree_overview,mcp__poe2db__tree_node,mcp__poe2db__tree_path,mcp__poe2db__tree_nearby,mcp__poe2db__tree_build",
 		"--disallowedTools", "WebFetch,WebSearch,Bash,Read,Grep,Glob,Agent",
 		"--output-format", "stream-json", "--verbose",
 		"--no-session-persistence",
