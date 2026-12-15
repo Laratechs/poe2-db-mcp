@@ -1,0 +1,3 @@
+# Fixtures are copies of poe2db.tw pages and data: keep them out of the
+# repository's language statistics.
+testdata/site/** linguist-vendored

@@ -15,7 +15,7 @@ The [poe2DB](https://poe2db.tw/) is data-rich but is not ideal for models and ag
 ## Goals
 
 - Provide pre-parsing functionality for agents to retrieve token-efficient outputs when querying about a game mechanic, item, or other concept.
-- Provde a searchable index capability enabling the models to search and learn freely about an item or concept as needed.
+- Provide a searchable index capability enabling the models to search and learn freely about an item or concept as needed.
 
 ## Non-Goals
 
