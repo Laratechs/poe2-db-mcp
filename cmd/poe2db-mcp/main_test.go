@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/Laratechs/poe2-db-mcp/internal/version"
 )
 
 func TestExitCodes(t *testing.T) {
@@ -18,7 +20,7 @@ func TestExitCodes(t *testing.T) {
 		stderr string
 	}{
 		{name: "help", args: []string{"--help"}, code: 0, stdout: "Usage:"},
-		{name: "version", args: []string{"version"}, code: 0, stdout: "0."},
+		{name: "version", args: []string{"version"}, code: 0, stdout: version.String() + "\n"},
 		{name: "unknown command", args: []string{"bogus"}, code: 2, stderr: `unknown command "bogus"`},
 		{name: "missing argument", args: []string{"search"}, code: 2, stderr: "search takes 1 argument"},
 		{name: "extra argument", args: []string{"get", "a", "b"}, code: 2, stderr: "get takes 1 argument"},

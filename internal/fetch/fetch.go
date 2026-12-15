@@ -11,21 +11,26 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/Laratechs/poe2-db-mcp/internal/version"
 )
 
 // Default endpoints and limits.
 const (
-	DefaultBaseURL   = "https://poe2db.tw"
-	DefaultCDNURL    = "https://cdn.poe2db.tw"
-	DefaultUserAgent = "poe2-db-mcp/0.1 (+https://github.com/Laratechs/poe2-db-mcp; local MCP server, cached, rate-limited)"
-	DefaultInterval  = time.Second
-	DefaultPageTTL   = 6 * time.Hour
-	maxBodyBytes     = 32 << 20
+	DefaultBaseURL  = "https://poe2db.tw"
+	DefaultCDNURL   = "https://cdn.poe2db.tw"
+	DefaultInterval = time.Second
+	DefaultPageTTL  = 6 * time.Hour
+	maxBodyBytes    = 32 << 20
 )
 
 // Forever is a TTL for content whose URL changes when the content does,
 // such as poe2db.tw's hashed CDN files.
 const Forever time.Duration = -1
+
+// DefaultUserAgent names this build to poe2db.tw, so the site can tell who
+// is fetching and how to reach the project.
+var DefaultUserAgent = "poe2-db-mcp/" + version.String() + " (+https://github.com/Laratechs/poe2-db-mcp; local MCP server, cached, rate-limited)"
 
 // ErrNotFound is returned when the site answers 404.
 var ErrNotFound = errors.New("not found")

@@ -9,13 +9,14 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Laratechs/poe2-db-mcp/internal/render"
+	"github.com/Laratechs/poe2-db-mcp/internal/version"
 )
 
-// Name and Version identify the server to clients.
-const (
-	Name    = "poe2db"
-	Version = "0.1.0"
-)
+// Name identifies the server to clients.
+const Name = "poe2db"
+
+// Version is this build's version, as clients and `poe2db-mcp version` see it.
+var Version = version.String()
 
 // Instructions tell the model how to use the tools.
 const Instructions = `Path of Exile 2 game data from poe2db.tw: items, uniques, skill and support gems, passives, keystones, currency, mechanics.
