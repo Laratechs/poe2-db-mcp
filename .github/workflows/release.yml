@@ -1,0 +1,76 @@
+# Releases from main, driven by Conventional Commits.
+#
+# On every push to main, release-please updates a release pull request that
+# bumps the version and CHANGELOG.md. Merging that pull request makes it tag
+# vX.Y.Z and create the GitHub release; the goreleaser job then tests that
+# commit and attaches the binaries and checksums.txt.
+#
+# GoReleaser runs here rather than on a tag push because tags created with
+# this workflow's GITHUB_TOKEN do not start other workflows.
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve
+# pull requests" (Settings > Actions > General), so release-please can open
+# its pull request. No other secret is needed. Actions are pinned by commit.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write # release-please labels its pull request
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  goreleaser:
+    name: goreleaser
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go test -count=1 ./...
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Check the version it reports
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          got=$(dist/poe2db-mcp_linux_amd64_v1/poe2db-mcp version)
+          if [ "$got" != "${TAG#v}" ]; then
+            echo "::error::the $TAG binary reports \"$got\""
+            exit 1
+          fi

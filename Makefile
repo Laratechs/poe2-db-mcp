@@ -1,8 +1,10 @@
 BIN := bin/poe2db-mcp
 GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+GORELEASER := go run github.com/goreleaser/goreleaser/v2@v2.20.6
 INSPECTOR := npx -y @modelcontextprotocol/inspector --cli
 
-.PHONY: build test lint check live fixtures inspect eval golden clean
+.PHONY: build test lint check vuln snapshot live fixtures inspect eval golden clean
 
 build: ## Build the server binary
 	go build -o $(BIN) ./cmd/poe2db-mcp
@@ -20,6 +22,13 @@ lint: ## go vet and golangci-lint (pinned, built with this module's Go)
 
 check: lint test ## Everything that runs without the network
 
+vuln: ## Known vulnerabilities in the code paths this module uses (needs the vuln database)
+	$(GOVULNCHECK) ./...
+
+snapshot: ## Build the release archives into dist/ without publishing, as the release workflow would
+	$(GORELEASER) check
+	$(GORELEASER) release --snapshot --clean --skip=publish
+
 live: ## Drift check against the live poe2db.tw
 	go test -tags live -count=1 -run TestLiveSite -v ./internal/server
 
@@ -35,4 +44,4 @@ eval: build ## End-to-end evals through Claude Code (slow; uses your Claude acco
 	go run ./tools/eval $(if $(RUN),-run $(RUN)) $(if $(MODEL),-model $(MODEL))
 
 clean:
-	rm -rf bin
+	rm -rf bin dist

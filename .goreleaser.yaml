@@ -1,0 +1,43 @@
+# Builds the release binaries. The release workflow runs it after
+# release-please has tagged vX.Y.Z and created the GitHub release, so it
+# only attaches files: release-please owns the notes (CHANGELOG.md).
+# Try it locally with `make snapshot`.
+version: 2
+project_name: poe2db-mcp
+
+builds:
+  - id: poe2db-mcp
+    main: ./cmd/poe2db-mcp
+    binary: poe2db-mcp
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/Laratechs/poe2-db-mcp/internal/version.version={{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: poe2db-mcp
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  disable: true
+
+release:
+  github:
+    owner: Laratechs
+    name: poe2-db-mcp
+  mode: keep-existing

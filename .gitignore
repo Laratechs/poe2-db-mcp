@@ -1,1 +1,6 @@
+# Build output: `make build` and GoReleaser snapshots.
 /bin/
+/dist/
+
+# Claude Code's per-user settings; the shared ones are .claude/settings.json.
+.claude/settings.local.json

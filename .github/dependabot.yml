@@ -1,0 +1,25 @@
+# Weekly dependency updates, one pull request per ecosystem.
+# Go module bumps are "fix(deps):" commits, so release-please ships them in
+# a patch release; action bumps are "ci(deps):" and release nothing.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      include: scope
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
